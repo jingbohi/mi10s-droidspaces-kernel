@@ -96,8 +96,14 @@ fi
 # 被 select 的项重新打开（例如某个驱动 select 了 IP6_NF_NAT）。这里用 make
 # 实际使用的 .config 再核对一遍，不满足就直接失败，别等刷机才看到弹窗。
 if [ -f "$OUT/.config" ]; then
-    python3 "$REPO_ROOT/scripts/check_fcm.py" "$OUT/.config" \
-        || { echo "ERROR: 编译期 .config 与设备 FCM 不一致，开机会弹出 internal problem 对话框"; exit 1; }
+    if [ "${ENABLE_SYSVIPC_IPV6NAT:-0}" = "1" ]; then
+        echo "  注意: ENABLE_SYSVIPC_IPV6NAT=1，放行 CONFIG_SYSVIPC=y / CONFIG_IP6_NF_NAT=y"
+        python3 "$REPO_ROOT/scripts/check_fcm.py" "$OUT/.config" --allow-relaxed \
+            || { echo "ERROR: 编译期 .config 与设备 FCM 不一致（且超出放行范围），开机会弹出 internal problem 对话框"; exit 1; }
+    else
+        python3 "$REPO_ROOT/scripts/check_fcm.py" "$OUT/.config" \
+            || { echo "ERROR: 编译期 .config 与设备 FCM 不一致，开机会弹出 internal problem 对话框"; exit 1; }
+    fi
 else
     echo "  WARN: 没有 $OUT/.config，跳过 FCM 复核"
 fi

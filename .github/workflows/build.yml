@@ -39,6 +39,10 @@ on:
         description: 'Disable SW_TTBR0_PAN / HARDEN_BRANCH_PREDICTOR / HARDEN_EL2_VECTORS (1=yes)'
         required: false
         default: '0'
+      enable_sysvipc_ipv6nat:
+        description: 'Enable SYSVIPC + IPv6 NAT (violates Android 13 FCM; requires the APatch VINTF module to suppress the boot dialog) (1=yes)'
+        required: false
+        default: '0'
       qemu_probe:
         description: 'Enable PL011 console so the image can be booted in local QEMU (1=yes, never flash this)'
         required: false
@@ -53,12 +57,12 @@ on:
         default: 'v1.0.0'
 
 concurrency:
-  group: thyme-${{ inputs.kernel_branch }}-${{ inputs.defconfig }}-${{ inputs.droidspaces_layer }}-${{ inputs.allow_crc_mismatch }}-${{ inputs.disable_relr }}-${{ inputs.disable_kaslr }}-${{ inputs.allow_config_drift }}-${{ inputs.disable_arm64_hardening }}-${{ inputs.qemu_probe }}
+  group: thyme-${{ inputs.kernel_branch }}-${{ inputs.defconfig }}-${{ inputs.droidspaces_layer }}-${{ inputs.allow_crc_mismatch }}-${{ inputs.disable_relr }}-${{ inputs.disable_kaslr }}-${{ inputs.allow_config_drift }}-${{ inputs.disable_arm64_hardening }}-${{ inputs.enable_sysvipc_ipv6nat }}-${{ inputs.qemu_probe }}
   cancel-in-progress: true
 
 jobs:
   build:
-    name: thyme / ${{ inputs.kernel_branch }} / layer=${{ inputs.droidspaces_layer }} crc=${{ inputs.allow_crc_mismatch }} relr_off=${{ inputs.disable_relr }} kaslr_off=${{ inputs.disable_kaslr }} qemu=${{ inputs.qemu_probe }}
+    name: thyme / ${{ inputs.kernel_branch }} / layer=${{ inputs.droidspaces_layer }} crc=${{ inputs.allow_crc_mismatch }} relr_off=${{ inputs.disable_relr }} kaslr_off=${{ inputs.disable_kaslr }} sysv6=${{ inputs.enable_sysvipc_ipv6nat }} qemu=${{ inputs.qemu_probe }}
     runs-on: ubuntu-22.04
     timeout-minutes: 180
     permissions:
@@ -116,6 +120,7 @@ jobs:
           DISABLE_KASLR: ${{ inputs.disable_kaslr }}
           ALLOW_CONFIG_DRIFT: ${{ inputs.allow_config_drift }}
           DISABLE_ARM64_HARDENING: ${{ inputs.disable_arm64_hardening }}
+          ENABLE_SYSVIPC_IPV6NAT: ${{ inputs.enable_sysvipc_ipv6nat }}
           QEMU_PROBE: ${{ inputs.qemu_probe }}
           # pipa 树（bcggxx）的 5.x 回移补丁必须应用；其它基线树允许跳过不兼容的可选补丁。
           PATCH_OPTIONAL: ${{ contains(inputs.kernel_repo, 'moon_sm8250') && '0' || '1' }}
@@ -127,6 +132,7 @@ jobs:
           OUT: ${{ github.workspace }}/out
           DIST: ${{ github.workspace }}/dist
           REPO_ROOT: ${{ github.workspace }}
+          ENABLE_SYSVIPC_IPV6NAT: ${{ inputs.enable_sysvipc_ipv6nat }}
         run: bash scripts/build.sh
 
       - name: Repack boot.img (no root)

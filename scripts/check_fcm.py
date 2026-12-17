@@ -8,9 +8,15 @@ dialog at boot.  Stock MIUI passes, so our kernel must match the matrix exactly.
 
 Usage:
     python check_fcm.py <config-final.txt> [matrix.xml] [--simulate KEY=n ...]
+                        [--allow-relaxed]
 
 Without matrix.xml the bundled requirement list (config/fcm-4.19.110-level5.txt)
 is used, so the check also works inside CI where the phone is not reachable.
+
+--allow-relaxed allows CONFIG_SYSVIPC=y and CONFIG_IP6_NF_NAT=y (for containers
+that need SysV IPC / IPv6 NAT).  Those two deliberately violate FCM and require
+the APatch VINTF module that overrides compatibility_matrix.*.xml to keep the
+boot dialog away.  Any other mismatch still fails.
 """
 import argparse
 import os
@@ -67,6 +73,9 @@ def main():
     ap.add_argument("matrix", nargs="?")
     ap.add_argument("--simulate", action="append", default=[],
                     metavar="KEY=VALUE", help="override a config value before checking")
+    ap.add_argument("--allow-relaxed", action="store_true",
+                    help="allow CONFIG_SYSVIPC=y and CONFIG_IP6_NF_NAT=y "
+                         "(requires the APatch VINTF module)")
     args = ap.parse_args()
 
     cfg = parse_config(args.config)
@@ -76,11 +85,22 @@ def main():
         cfg[key.replace("CONFIG_", "", 1)] = val
 
     print(f"  FCM 要求项: {len(reqs)} 项 (kernel {KERNEL_VERSION}, level 5)")
+    relaxed_allowed = {"CONFIG_SYSVIPC", "CONFIG_IP6_NF_NAT"}
+    relaxed = []
     bad = []
     for key, want in reqs:
         have = cfg.get(key.replace("CONFIG_", "", 1), "n")
-        if have != want:
+        if have == want:
+            continue
+        if args.allow_relaxed and want == "n" and have == "y" and key in relaxed_allowed:
+            relaxed.append((key, want, have))
+        else:
             bad.append((key, want, have))
+
+    if relaxed:
+        print(f"  已放行: {len(relaxed)} 项（容器功能，需要 APatch VINTF 模块屏蔽开机弹窗）")
+        for key, want, have in relaxed:
+            print(f"    ~ {key:<40} FCM要求={want:<24} 实际={have}")
 
     if bad:
         print(f"  不满足: {len(bad)} 项")
@@ -90,7 +110,11 @@ def main():
               "\"internal problem with your device\" 对话框")
         return 1
 
-    print("  OK: 全部满足，VintfObject.verifyWithoutAvb() 应返回 0")
+    if relaxed:
+        print("  OK: 除放行项外全部满足；必须安装 APatch VINTF 模块覆盖 "
+              "compatibility_matrix.*.xml，否则开机仍会弹窗")
+    else:
+        print("  OK: 全部满足，VintfObject.verifyWithoutAvb() 应返回 0")
     return 0
 
 

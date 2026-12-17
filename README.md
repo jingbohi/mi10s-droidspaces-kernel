@@ -21,7 +21,7 @@
 | --- | --- |
 | 配置基线 | 直接使用 `thyme_defconfig`（原厂配置转储），不换树、不改硬件驱动 |
 | 容器层 | `USER_NS=y`、`CFS_BANDWIDTH=y`、`CGROUP_NET_PRIO=y`、`POSIX_MQUEUE`、各 namespace、`CGROUP_DEVICE/PIDS`、`DEVTMPFS`、`OVERLAY_FS`、`VETH/BRIDGE/MACVLAN`、`NF_TABLES`、`IP_NF_TARGET_MASQUERADE` |
-| 保持关闭 | `SYSVIPC=n`、`IP6_NF_NAT=n`、`NF_NAT_IPV6=n`、`IP6_NF_TARGET_MASQUERADE=n`（见第四节） |
+| 保持关闭 | 默认 `SYSVIPC=n`、`IP6_NF_NAT=n`、`NF_NAT_IPV6=n`、`IP6_NF_TARGET_MASQUERADE=n`（见第四节）；输入 `enable_sysvipc_ipv6nat=1` 时改为全开（需 APatch VINTF 模块） |
 | 版本串 | `LOCALVERSION="-perf-g9d90dd04aa7c"` + 空 `.scmversion`，`uname -r` 与原厂一致 |
 | 安全特性 | 关闭 `RELR`、`RANDOMIZE_BASE`（KASLR），与原厂构建一致 |
 | CRC | 打 `03-allow-crc-mismatch.patch`，原厂 vendor `.ko` 的符号 CRC 不符时只告警、不拒绝加载 |
@@ -50,12 +50,19 @@ disable_relr         = 1
 disable_kaslr        = 1
 allow_config_drift   = 1
 disable_arm64_hardening = 0
+enable_sysvipc_ipv6nat   = 0     # 1 = 打开 SYSVIPC + IPv6 NAT（必须配 APatch 模块）
 qemu_probe           = 0     # 必须为 0，探测镜像不可刷机
 ```
 
 - `allow_config_drift=1`：仓库里的 `config/stock-4.19.157-thyme.config` 是另一棵树的原厂配置，
   与 PE thyme 基线不匹配，该保真门禁对本基线无效；改回 `0` 会在配置阶段失败。
 - FCM 门禁不受 `allow_config_drift` 影响，始终生效（配置阶段 + 编译后各检查一次）。
+- `enable_sysvipc_ipv6nat=1`：为容器打开 `SYSVIPC=y`、`IP6_NF_NAT=y`、`NF_NAT_IPV6=y`、
+  `IP6_NF_TARGET_MASQUERADE=y`。这两项（`SYSVIPC`、`IP6_NF_NAT`）必然违反 Android 13 FCM，
+  所以 `check_fcm.py --allow-relaxed` 只放行这两项、其余 249 项仍严格校验；
+  **刷机时必须同时安装 APatch 模块**覆盖 `/system/etc/vintf/compatibility_matrix.*.xml`
+  （把 `CONFIG_SYSVIPC` / `CONFIG_IP6_NF_NAT` 的要求从 `n` 改成 `y`），否则开机会弹
+  “There's an internal problem with your device”。`publish_release=1` 时不要打开这个选项。
 
 本地等价命令：
 
@@ -66,7 +73,7 @@ gh workflow run build.yml `
   -f defconfig=thyme_defconfig `
   -f allow_crc_mismatch=1 -f droidspaces_layer=1 `
   -f disable_relr=1 -f disable_kaslr=1 `
-  -f allow_config_drift=1 -f disable_arm64_hardening=0 -f qemu_probe=0
+  -f allow_config_drift=1 -f disable_arm64_hardening=0 -f enable_sysvipc_ipv6nat=0 -f qemu_probe=0
 ```
 
 ## 四、为什么 SYSVIPC / IPv6 NAT 必须为 n
